@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>HEAL — Dual Hand Camera Guitar</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23060810'/%3E%3C!-- Guitar body --%3E%3Cellipse cx='32' cy='44' rx='13' ry='11' fill='none' stroke='%23d4b483' stroke-width='2.2'/%3E%3Cellipse cx='32' cy='44' rx='8' ry='6.5' fill='none' stroke='%23d4b483' stroke-width='1' opacity='.4'/%3E%3C!-- Waist --%3E%3Cpath d='M24 36 Q20 32 22 28 Q24 24 32 24 Q40 24 42 28 Q44 32 40 36' fill='none' stroke='%23d4b483' stroke-width='2.2'/%3E%3C!-- Neck --%3E%3Crect x='30' y='8' width='4' height='18' rx='2' fill='%23d4b483'/%3E%3C!-- Headstock --%3E%3Crect x='27' y='6' width='10' height='6' rx='2' fill='%23d4b483'/%3E%3C!-- Tuning pegs --%3E%3Ccircle cx='26' cy='7' r='2' fill='%23b8956a'/%3E%3Ccircle cx='26' cy='11' r='2' fill='%23b8956a'/%3E%3Ccircle cx='38' cy='7' r='2' fill='%23b8956a'/%3E%3Ccircle cx='38' cy='11' r='2' fill='%23b8956a'/%3E%3C!-- Sound hole --%3E%3Ccircle cx='32' cy='44' r='3.5' fill='none' stroke='%23b8956a' stroke-width='1.2'/%3E%3C!-- Strings --%3E%3Cline x1='29' y1='24' x2='29' y2='53' stroke='%23d4b483' stroke-width='.7' opacity='.5'/%3E%3Cline x1='32' y1='24' x2='32' y2='55' stroke='%23d4b483' stroke-width='.6' opacity='.5'/%3E%3Cline x1='35' y1='24' x2='35' y2='53' stroke='%23d4b483' stroke-width='.7' opacity='.5'/%3E%3C/svg%3E">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;1,300&family=Jost:wght@200;300;400&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #060810;
+  --accent: #d4b483;
+  --accent2: #7eb8c9;
+  --text: #e8e0d0;
+  --dim: rgba(232,224,208,0.28);
+  --panel-b: rgba(255,255,255,0.07);
+  --fc-thumb:  #ff6b8a;
+  --fc-index:  #ffb347;
+  --fc-middle: #7bc67e;
+  --fc-ring:   #6ec6e8;
+  --fc-pinky:  #c67bc6;
+  --strum-col: #00e5ff;
+}
+html, body {
+  width:100%; height:100%; overflow:hidden;
+  background:var(--bg);
+  font-family:'Jost',sans-serif; color:var(--text);
+  touch-action:none; user-select:none; -webkit-user-select:none;
+}
+#video-el { position:fixed; width:1px; height:1px; opacity:0; pointer-events:none; }
+#cam-canvas  { position:fixed; inset:0; width:100%; height:100%; z-index:1; }
+#vignette    { position:fixed; inset:0; z-index:2; pointer-events:none;
+  background:
+    radial-gradient(ellipse at center, transparent 28%, rgba(6,8,16,0.58) 100%),
+    linear-gradient(to bottom, rgba(6,8,16,0.45) 0%, transparent 22%, transparent 78%, rgba(6,8,16,0.65) 100%); }
+#vignette::after { content:''; position:absolute; inset:0;
+  background: repeating-linear-gradient(to bottom,transparent,transparent 2px,rgba(0,0,0,0.035) 2px,rgba(0,0,0,0.035) 4px); }
+#zone-line {
+  position:fixed; top:8%; bottom:8%; left:50%; width:1px;
+  background: linear-gradient(to bottom, transparent, rgba(255,255,255,0.06) 30%, rgba(255,255,255,0.06) 70%, transparent);
+  z-index:5; pointer-events:none;
+}
+#guitar-canvas { position:fixed; inset:0; width:100%; height:100%; z-index:3; pointer-events:none; }
+#ripple-canvas { position:fixed; inset:0; width:100%; height:100%; z-index:4; pointer-events:none; }
+#hand-canvas   { position:fixed; inset:0; width:100%; height:100%; z-index:6; pointer-events:none; }
+
+/* HUD */
+#hud {
+  position:fixed; top:0; left:0; right:0;
+  display:flex; align-items:flex-start; justify-content:space-between;
+  padding:16px 20px; z-index:20; pointer-events:none;
+}
+#logo {
+  font-family:'Cormorant Garamond',serif; font-weight:300;
+  font-size:clamp(22px,5.5vw,32px); letter-spacing:.5em;
+  color:var(--accent); text-shadow:0 0 40px rgba(212,180,131,.5); line-height:1;
+}
+#logo small { display:block; font-style:italic; font-size:.42em; letter-spacing:.2em; color:var(--dim); margin-top:3px; }
+#hud-right { text-align:right; display:flex; flex-direction:column; align-items:flex-end; gap:7px; pointer-events:all; }
+#cam-status { display:flex; align-items:center; gap:6px; justify-content:flex-end;
+  font-size:9px; font-weight:300; letter-spacing:.2em; text-transform:uppercase; color:var(--dim); }
+#cam-dot { width:6px; height:6px; border-radius:50%; background:#333; transition:background .4s; }
+#cam-dot.live   { background:#7bc67e; box-shadow:0 0 8px #7bc67e; }
+#cam-dot.active { background:var(--accent); box-shadow:0 0 8px var(--accent); animation:blink 1s infinite; }
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+#sound-btn {
+  background:rgba(255,255,255,.04); border:1px solid var(--panel-b);
+  border-radius:20px; padding:5px 14px;
+  font-family:'Jost',sans-serif; font-size:9px; font-weight:300;
+  letter-spacing:.15em; text-transform:uppercase; color:var(--dim); cursor:pointer; transition:all .3s;
+}
+#sound-btn.elec { color:var(--accent2); border-color:rgba(126,184,201,.3); }
+
+/* Zone labels */
+.zone-label {
+  position:fixed; bottom:22px;
+  font-size:9px; font-weight:300; letter-spacing:.25em; text-transform:uppercase;
+  color:var(--dim); opacity:.45; z-index:20; pointer-events:none;
+}
+#zleft  { left:0; width:50%; text-align:center; }
+#zright { right:0; width:50%; text-align:center; }
+
+/* Chord display */
+#chord-display {
+  position:fixed; left:0; width:50%; top:50%; transform:translateY(-50%);
+  text-align:center; z-index:15; pointer-events:none;
+}
+#chord-name {
+  font-family:'Cormorant Garamond',serif; font-weight:300;
+  font-size:clamp(72px,20vw,148px); line-height:1;
+  color:var(--accent); opacity:.07; letter-spacing:-.02em;
+  transition:opacity .45s, transform .3s, color .4s;
+}
+#chord-name.active {
+  opacity:.92; transform:scale(1.05);
+  text-shadow:0 0 80px rgba(212,180,131,.4), 0 0 160px rgba(212,180,131,.12);
+}
+#chord-sub {
+  font-size:clamp(9px,2.2vw,12px); font-weight:200; letter-spacing:.35em;
+  text-transform:uppercase; color:var(--dim); margin-top:6px;
+}
+
+/* Pip indicators */
+#pip-row {
+  position:fixed; bottom:48px; left:0; width:50%;
+  display:flex; justify-content:center; gap:9px; z-index:20; pointer-events:none;
+}
+.pip { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.pip-lbl { font-size:7px; font-weight:300; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); opacity:0; transition:opacity .25s; }
+.pip-dot { width:9px; height:9px; border-radius:50%; border:1px solid rgba(255,255,255,.1); background:rgba(255,255,255,.03); transition:all .2s; }
+.pip.on .pip-lbl { opacity:1; }
+.pip.on .pip-dot { transform:scale(1.5); border-color:var(--c); background:var(--c); box-shadow:0 0 10px var(--c); }
+
+/* Chord flash */
+#chord-flash {
+  position:fixed; inset:0; opacity:0; z-index:4; pointer-events:none;
+  background:radial-gradient(ellipse at 25% 50%, rgba(212,180,131,.09), transparent 55%);
+  transition:opacity .1s;
+}
+#chord-flash.f { opacity:1; }
+
+/* Strum line guide (right half) */
+#strum-line {
+  position:fixed; left:50%; top:0; bottom:0; width:1px;
+  background:linear-gradient(to bottom, transparent, rgba(0,229,255,.07) 30%, rgba(0,229,255,.07) 70%, transparent);
+  z-index:5; pointer-events:none; opacity:.5;
+}
+
+/* Startup */
+#startup {
+  position:fixed; inset:0; background:#04060c;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px;
+  z-index:100; transition:opacity .9s, visibility .9s;
+  overflow:hidden;
+}
+#startup.gone { opacity:0; visibility:hidden; pointer-events:none; }
+
+/* Aurora canvas behind content */
+#aurora-canvas {
+  position:absolute; inset:0; width:100%; height:100%;
+  z-index:0; pointer-events:none;
+}
+
+/* All startup content sits above aurora */
+#startup > *:not(#aurora-canvas) { position:relative; z-index:1; }
+
+#s-logo {
+  font-family:'Cormorant Garamond',serif; font-weight:300;
+  font-size:clamp(50px,15vw,96px); letter-spacing:.6em;
+  color:var(--accent);
+  text-shadow:0 0 80px rgba(212,180,131,.55), 0 0 160px rgba(212,180,131,.2);
+  animation: logoFloat 4s ease-in-out infinite;
+}
+@keyframes logoFloat {
+  0%,100%{ transform:translateY(0); }
+  50%{ transform:translateY(-6px); }
+}
+#s-sub { font-size:10px; font-weight:300; letter-spacing:.3em; text-transform:uppercase; color:var(--dim); }
+#s-grid {
+  display:grid; grid-template-columns:1fr 1fr; gap:10px 20px; max-width:290px; margin-top:6px;
+}
+.s-card {
+  text-align:center; padding:13px 10px;
+  border:1px solid rgba(255,255,255,.08); border-radius:10px;
+  background:rgba(255,255,255,.025);
+  backdrop-filter:blur(6px);
+}
+.s-icon { font-size:20px; margin-bottom:5px; }
+.s-txt { font-size:8px; font-weight:300; letter-spacing:.12em; text-transform:uppercase; color:var(--dim); line-height:1.6; }
+#s-btn {
+  background:rgba(212,180,131,.06); border:1px solid rgba(212,180,131,.35); border-radius:40px;
+  padding:13px 38px; font-family:'Jost',sans-serif; font-size:10px; font-weight:300;
+  letter-spacing:.3em; text-transform:uppercase; color:var(--accent); cursor:pointer; transition:all .35s;
+  backdrop-filter:blur(8px);
+}
+#s-btn:hover { background:rgba(212,180,131,.14); box-shadow:0 0 30px rgba(212,180,131,.15); }
+</style>
+</head>
+<body>
+
+<video id="video-el" playsinline></video>
+
+<canvas id="cam-canvas"></canvas>
+<div id="vignette"></div>
+<div id="chord-flash"></div>
+<canvas id="guitar-canvas"></canvas>
+<canvas id="ripple-canvas"></canvas>
+<div id="zone-line"></div>
+<div id="strum-line"></div>
+<canvas id="hand-canvas"></canvas>
+
+<div id="hud">
+  <div id="logo">HEAL<small>dual hand camera</small></div>
+  <div id="hud-right">
+    <div id="cam-status"><div id="cam-dot"></div><span id="cam-lbl">camera off</span></div>
+    <button id="sound-btn">Acoustic</button>
+  </div>
+</div>
+
+<div id="chord-display">
+  <div id="chord-name">—</div>
+  <div id="chord-sub">raise fingers · left hand</div>
+</div>
+
+<div id="pip-row">
+  <div class="pip" id="pip-0" style="--c:var(--fc-thumb)">  <div class="pip-lbl">thumb</div><div class="pip-dot"></div></div>
+  <div class="pip" id="pip-1" style="--c:var(--fc-index)">  <div class="pip-lbl">index</div><div class="pip-dot"></div></div>
+  <div class="pip" id="pip-2" style="--c:var(--fc-middle)"> <div class="pip-lbl">middle</div><div class="pip-dot"></div></div>
+  <div class="pip" id="pip-3" style="--c:var(--fc-ring)">   <div class="pip-lbl">ring</div><div class="pip-dot"></div></div>
+  <div class="pip" id="pip-4" style="--c:var(--fc-pinky)">  <div class="pip-lbl">pinky</div><div class="pip-dot"></div></div>
+</div>
+
+<div class="zone-label" id="zleft">✋ left hand · chords</div>
+<div class="zone-label" id="zright">☝️ right index · strum</div>
+
+<div id="startup">
+  <canvas id="aurora-canvas"></canvas>
+  <div id="s-logo">HEAL</div>
+  <div id="s-sub">dual hand camera guitar</div>
+  <div id="s-grid">
+    <div class="s-card"><div class="s-icon">✋</div><div class="s-txt">Left hand<br>finger count<br>= chord</div></div>
+    <div class="s-card"><div class="s-icon">☝️</div><div class="s-txt">Right index<br>swipe up/down<br>= strum</div></div>
+    <div class="s-card"><div class="s-icon">🎸</div><div class="s-txt">1 → C · 2 → G<br>3 → D · 4 → A<br>all 5 → E</div></div>
+    <div class="s-card"><div class="s-icon">⚡</div><div class="s-txt">Both hands<br>work at the<br>same time</div></div>
+  </div>
+  <button id="s-btn">Enable Camera &amp; Play</button>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  HEAL — Dual Hand Camera Guitar
+//
+//  LEFT HAND  (camera left = user's left in mirrored view)
+//    → Full skeleton drawn
+//    → Finger count (index+middle+ring+pinky) selects chord
+//
+//  RIGHT HAND (camera right = user's right in mirrored view)
+//    → ONLY the index fingertip is drawn (glowing cyan dot)
+//    → Y-movement of that tip strums the strings
+//
+//  Both work simultaneously (maxNumHands: 2)
+// ═══════════════════════════════════════════════════════════════
+
+const NUM_STRINGS = 6;
+
+const OPEN_MIDI = [40, 45, 50, 55, 59, 64];
+const CHORDS = {
+  C: { name:'C', label:'C major', offsets:[0,3,2,0,1,0], col:'#d4b483' },
+  G: { name:'G', label:'G major', offsets:[3,2,0,0,0,3], col:'#7eb8c9' },
+  D: { name:'D', label:'D major', offsets:[2,3,2,0,3,2], col:'#7bc67e' },
+  A: { name:'A', label:'A major', offsets:[0,0,2,2,2,0], col:'#c97eb0' },
+  E: { name:'E', label:'E major', offsets:[0,2,2,1,0,0], col:'#e87e6a' },
+};
+// Non-thumb finger count → chord (0=none, 1=C, 2=G, 3=D, 4=A)
+// E is special: requires ALL 5 fingers including thumb (handled in processLeft)
+const FINGER_MAP = [null,'C','G','D','A'];
+
+// MediaPipe landmark indices
+const TIP  = [4, 8, 12, 16, 20];   // thumb, index, middle, ring, pinky tips
+const MID  = [3, 7, 11, 15, 19];   // proximal joints (for extension test)
+const BASE = [2, 6, 10, 14, 18];
+const FCOL = ['#ff6b8a','#ffb347','#7bc67e','#6ec6e8','#c67bc6'];
+const FNAME= ['thumb','index','middle','ring','pinky'];
+
+// ── STATE ──
+let currentChord  = null;
+let isElectric    = false;
+let audioCtx      = null;
+let cameraRunning = false;
+
+let leftLms       = null;   // left hand landmarks
+let rightLms      = null;   // right hand landmarks
+let leftFingers   = [false,false,false,false,false];
+let lastCount     = -1;
+
+// Right index strum
+let prevRightIndexY = null;   // normalised 0..1
+
+// Guitar state
+let stringVib  = Array(NUM_STRINGS).fill(0);
+let stringGlow = Array(NUM_STRINGS).fill(0);
+let strumCD    = Array(NUM_STRINGS).fill(0);
+let ripples    = [];
+
+// Strum cursor last screen position (for ripple origin)
+let strumScreenX = 0, strumScreenY = 0;
+
+// ── CANVAS ──
+const video  = document.getElementById('video-el');
+const camCv  = document.getElementById('cam-canvas');
+const camCtx = camCv.getContext('2d');
+const gc     = document.getElementById('guitar-canvas');
+const gctx   = gc.getContext('2d');
+const rc     = document.getElementById('ripple-canvas');
+const rctx   = rc.getContext('2d');
+const hc     = document.getElementById('hand-canvas');
+const hctx   = hc.getContext('2d');
+
+function resize() {
+  const W = window.innerWidth, H = window.innerHeight;
+  [camCv, gc, rc, hc].forEach(c => { c.width = W; c.height = H; });
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── AUDIO ──
+function getACtx() {
+  if (!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+function freq(midi) { return 440 * Math.pow(2,(midi-69)/12); }
+
+function playStr(si, chKey) {
+  const ctx = getACtx();
+  const f   = freq(OPEN_MIDI[si] + CHORDS[chKey].offsets[si]);
+  const now = ctx.currentTime;
+  const out = ctx.createGain(); out.connect(ctx.destination);
+
+  if (!isElectric) {
+    const sz = Math.ceil(ctx.sampleRate/f);
+    const buf = ctx.createBuffer(1,sz,ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i=0;i<sz;i++) d[i]=(Math.random()*2-1)*Math.exp(-i/(sz*.35));
+    const src=ctx.createBufferSource(); src.buffer=buf; src.loop=true;
+    const lp=ctx.createBiquadFilter(); lp.type='lowpass';
+    lp.frequency.setValueAtTime(f*7,now);
+    lp.frequency.exponentialRampToValueAtTime(f*1.8,now+2);
+    const env=ctx.createGain(); const vol=0.21-si*.015;
+    env.gain.setValueAtTime(0,now); env.gain.linearRampToValueAtTime(vol,now+.004);
+    env.gain.exponentialRampToValueAtTime(.001,now+2.8);
+    src.connect(lp); lp.connect(env); env.connect(out);
+    src.start(now); src.stop(now+2.8);
+  } else {
+    const o1=ctx.createOscillator(), o2=ctx.createOscillator();
+    o1.type='sawtooth'; o2.type='sawtooth';
+    o1.frequency.value=f; o2.frequency.value=f*1.006;
+    const ws=ctx.createWaveShaper();
+    const cv=new Float32Array(256);
+    for(let i=0;i<256;i++){const x=(i*2)/256-1; cv[i]=(Math.PI+120)*x/(Math.PI+120*Math.abs(x));}
+    ws.curve=cv;
+    const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=2800;
+    const env=ctx.createGain(); const vol=.11;
+    env.gain.setValueAtTime(0,now); env.gain.linearRampToValueAtTime(vol,now+.006);
+    env.gain.exponentialRampToValueAtTime(vol*.55,now+.4);
+    env.gain.exponentialRampToValueAtTime(.001,now+3.2);
+    o1.connect(ws); o2.connect(ws); ws.connect(lp); lp.connect(env); env.connect(out);
+    o1.start(now); o2.start(now); o1.stop(now+3.5); o2.stop(now+3.5);
+  }
+}
+
+// ── FINGER EXTENSION CHECK ──
+function extended(lms, fi) {
+  if (fi===0) return Math.abs(lms[TIP[0]].x - lms[BASE[0]].x) > 0.045;
+  return lms[TIP[fi]].y < lms[MID[fi]].y - 0.025;
+}
+
+// ── LEFT HAND: chord detection ──
+// Chord map by non-thumb finger count:
+//   1 finger  (index only)                    → C
+//   2 fingers (index+middle)                  → G
+//   3 fingers (index+middle+ring)             → D
+//   4 fingers (index+middle+ring+pinky)       → A
+//   5 fingers (ALL incl. thumb)               → E  ← SPECIAL: thumb must ALSO be up
+function processLeft(lms) {
+  leftFingers = FNAME.map((_,i) => extended(lms, i));
+  updatePips(leftFingers);
+
+  // Count non-thumb extended fingers (index, middle, ring, pinky)
+  let cnt = 0;
+  for (let i=1;i<=4;i++) if (leftFingers[i]) cnt++;
+
+  // E chord requires ALL 5 (thumb + all 4 fingers)
+  let ch;
+  if (cnt === 4 && leftFingers[0]) {
+    // All 5 fingers up → E
+    ch = 'E';
+    cnt = 5; // treat as "5" so lastCount tracks correctly
+  } else {
+    ch = FINGER_MAP[cnt]; // null,'C','G','D','A' for 0-4
+  }
+
+  if (cnt !== lastCount) {
+    lastCount = cnt;
+    ch ? setChord(ch) : clearChord();
+  }
+}
+
+// ── RIGHT HAND: strum via index tip Y ──
+function processRight(lms) {
+  const W = gc.width, H = gc.height;
+  const tip = lms[TIP[1]]; // index fingertip
+
+  // Map to screen (mirrored)
+  strumScreenX = (1 - tip.x) * W;
+  strumScreenY = tip.y * H;
+
+  if (prevRightIndexY !== null) {
+    const dy    = tip.y - prevRightIndexY;
+    const dyPx  = dy * H;
+    if (Math.abs(dyPx) > 5) {
+      doStrum(prevRightIndexY * H, tip.y * H);
+    }
+  }
+  prevRightIndexY = tip.y;
+}
+
+function doStrum(fromY, toY) {
+  const dir = toY > fromY ? 1 : -1;
+  for (let i=0; i<NUM_STRINGS; i++) {
+    const sy = getStringY(i);
+    const hit = dir>0
+      ? (sy >= fromY-8 && sy <= toY+8)
+      : (sy <= fromY+8 && sy >= toY-8);
+    if (hit) triggerStr(i);
+  }
+}
+
+function triggerStr(si) {
+  const now = Date.now();
+  if (now - strumCD[si] < 55) return;
+  strumCD[si] = now;
+  stringVib[si]  = 1.0;
+  stringGlow[si] = 1.0;
+  ripples.push({ x: strumScreenX, y: getStringY(si), r:0, alpha:.65, color: strColors()[si] });
+  if (navigator.vibrate) navigator.vibrate(7);
+  if (currentChord) playStr(si, currentChord);
+}
+
+// ── CHORD MANAGEMENT ──
+function setChord(ch) {
+  if (ch === currentChord) return;
+  currentChord = ch;
+  const fl = document.getElementById('chord-flash');
+  fl.classList.add('f'); setTimeout(()=>fl.classList.remove('f'),160);
+  const cn = document.getElementById('chord-name');
+  cn.style.color = CHORDS[ch].col;
+  cn.textContent = ch;
+  document.getElementById('chord-sub').textContent = CHORDS[ch].label;
+  cn.classList.add('active');
+}
+function clearChord() {
+  if (!currentChord) return;
+  currentChord = null;
+  const cn = document.getElementById('chord-name');
+  cn.classList.remove('active');
+  cn.textContent = '—';
+  document.getElementById('chord-sub').textContent = 'raise fingers · left hand';
+}
+function updatePips(fingers) {
+  fingers.forEach((on,i) => document.getElementById('pip-'+i).classList.toggle('on',on));
+}
+function setCamStatus(cls, lbl) {
+  document.getElementById('cam-dot').className = cls;
+  document.getElementById('cam-lbl').textContent = lbl;
+}
+
+// ── DRAW: LEFT HAND FULL SKELETON ──
+function drawLeftHand(lms, W, H) {
+  // In mirrored canvas, x is already flipped when we draw camera.
+  // Landmarks from MediaPipe are in normalised [0,1].
+  // We mirror x: screenX = (1 - lm.x) * W
+  const px = lm => (1-lm.x)*W;
+  const py = lm => lm.y*H;
+
+  const conns = [
+    [0,1],[1,2],[2,3],[3,4],
+    [0,5],[5,6],[6,7],[7,8],
+    [0,9],[9,10],[10,11],[11,12],
+    [0,13],[13,14],[14,15],[15,16],
+    [0,17],[17,18],[18,19],[19,20],
+    [5,9],[9,13],[13,17]
+  ];
+
+  hctx.save();
+  // Skeleton lines
+  hctx.lineWidth=1.5;
+  conns.forEach(([a,b])=>{
+    const gr=hctx.createLinearGradient(px(lms[a]),py(lms[a]),px(lms[b]),py(lms[b]));
+    gr.addColorStop(0,'rgba(212,180,131,.38)');
+    gr.addColorStop(1,'rgba(212,180,131,.1)');
+    hctx.strokeStyle=gr; hctx.beginPath();
+    hctx.moveTo(px(lms[a]),py(lms[a]));
+    hctx.lineTo(px(lms[b]),py(lms[b]));
+    hctx.stroke();
+  });
+  // Small joints
+  lms.forEach((lm,i)=>{
+    if(TIP.includes(i)) return;
+    hctx.beginPath(); hctx.arc(px(lm),py(lm),2.5,0,Math.PI*2);
+    hctx.fillStyle='rgba(212,180,131,.28)'; hctx.shadowBlur=0; hctx.fill();
+  });
+  // Finger tips
+  TIP.forEach((tipIdx,fi)=>{
+    const x=px(lms[tipIdx]), y=py(lms[tipIdx]);
+    const on=leftFingers[fi];
+    const col=FCOL[fi];
+    if(on){
+      hctx.beginPath(); hctx.arc(x,y,16,0,Math.PI*2);
+      hctx.fillStyle=hexA(col,.12); hctx.fill();
+    }
+    hctx.beginPath(); hctx.arc(x,y, on?7.5:3.5, 0,Math.PI*2);
+    hctx.fillStyle=on?col:'rgba(255,255,255,.18)';
+    hctx.shadowColor=on?col:'transparent';
+    hctx.shadowBlur=on?16:0; hctx.fill();
+    if(on){
+      hctx.font='300 8px Jost,sans-serif';
+      hctx.fillStyle=col; hctx.shadowBlur=0;
+      hctx.fillText(FNAME[fi], x-14, y-13);
+    }
+  });
+  hctx.restore();
+}
+
+// ── DRAW: RIGHT HAND — index fingertip ONLY ──
+function drawRightIndexTip(lms, W, H) {
+  const tip = lms[TIP[1]]; // index fingertip only
+  const x = (1-tip.x)*W;
+  const y = tip.y*H;
+
+  hctx.save();
+
+  // Outer pulse ring
+  const pulse = 0.5 + 0.5*Math.sin(Date.now()*0.006);
+  hctx.beginPath(); hctx.arc(x, y, 24+pulse*4, 0, Math.PI*2);
+  hctx.strokeStyle=`rgba(0,229,255,${0.1+pulse*0.08})`; hctx.lineWidth=6; hctx.stroke();
+
+  // Middle ring
+  hctx.beginPath(); hctx.arc(x, y, 14, 0, Math.PI*2);
+  hctx.strokeStyle='rgba(0,229,255,0.5)'; hctx.lineWidth=1.5; hctx.stroke();
+
+  // Core
+  hctx.beginPath(); hctx.arc(x, y, 6, 0, Math.PI*2);
+  hctx.fillStyle='#00e5ff';
+  hctx.shadowColor='#00e5ff'; hctx.shadowBlur=20; hctx.fill();
+
+  // Label
+  hctx.font='300 9px Jost,sans-serif';
+  hctx.fillStyle='rgba(0,229,255,0.75)';
+  hctx.shadowBlur=0;
+  hctx.fillText('strum', x-16, y-20);
+
+  hctx.restore();
+}
+
+// ── GUITAR ──
+function getStringY(i) {
+  const H=gc.height;
+  return H*0.2 + (i/(NUM_STRINGS-1))*H*0.62;
+}
+function strColors() {
+  return ['#e8d5a3','#c8b882','#b0a270','#9a8c5e','#847650','#6e6244'];
+}
+
+function drawFrets() {
+  const W=gc.width, H=gc.height;
+  const sx=W*0.5, span=W-sx;
+  gctx.save();
+  for(let f=0;f<=5;f++){
+    const x=sx+(f/5)*span;
+    const gr=gctx.createLinearGradient(x,H*.08,x,H*.92);
+    gr.addColorStop(0,'transparent'); gr.addColorStop(.3,'rgba(255,255,255,.04)');
+    gr.addColorStop(.7,'rgba(255,255,255,.04)'); gr.addColorStop(1,'transparent');
+    gctx.strokeStyle=gr; gctx.lineWidth=f===0?3:1;
+    gctx.beginPath(); gctx.moveTo(x,H*.08); gctx.lineTo(x,H*.92); gctx.stroke();
+  }
+  [1,2,3,4].forEach(df=>{
+    const x=sx+((df-.5)/5)*span;
+    gctx.beginPath(); gctx.arc(x,H*.95,3,0,Math.PI*2);
+    gctx.fillStyle='rgba(255,255,255,.06)'; gctx.fill();
+  });
+  gctx.restore();
+}
+
+function drawStrings(dt) {
+  const W=gc.width, cols=strColors();
+  for(let i=0;i<NUM_STRINGS;i++){
+    const y=getStringY(i);
+    const vib=stringVib[i], glow=stringGlow[i];
+    stringVib[i] =Math.max(0,vib -dt*0.88);
+    stringGlow[i]=Math.max(0,glow-dt*1.15);
+    const thick=0.65+(NUM_STRINGS-1-i)*0.5;
+    const c=cols[i];
+    if(glow>.02){
+      gctx.save(); gctx.beginPath(); gctx.moveTo(0,y); gctx.lineTo(W,y);
+      gctx.lineWidth=thick+20*glow; gctx.strokeStyle=hexA(c,glow*.18);
+      gctx.shadowColor=c; gctx.shadowBlur=24*glow; gctx.stroke(); gctx.restore();
+    }
+    gctx.save(); gctx.beginPath();
+    if(vib>.01){
+      const amp=vib*6*(1+(NUM_STRINGS-1-i)*.22);
+      const fr=5+i*.8; const segs=100;
+      gctx.moveTo(0,y);
+      for(let s=1;s<=segs;s++){
+        const sx2=(s/segs)*W;
+        const t=Date.now()*.012*fr;
+        const wv=Math.sin((s/segs)*Math.PI)*Math.sin(t+s*.35);
+        gctx.lineTo(sx2,y+wv*amp);
+      }
+    } else { gctx.moveTo(0,y); gctx.lineTo(W,y); }
+    const gr2=gctx.createLinearGradient(0,y,W,y);
+    const ba=0.28+glow*.6;
+    gr2.addColorStop(0,hexA(c,.04)); gr2.addColorStop(.12,hexA(c,ba));
+    gr2.addColorStop(.88,hexA(c,ba)); gr2.addColorStop(1,hexA(c,.04));
+    gctx.lineWidth=thick+vib*2; gctx.strokeStyle=gr2; gctx.lineCap='round';
+    gctx.stroke(); gctx.restore();
+  }
+}
+
+function drawRipples(dt) {
+  rctx.clearRect(0,0,rc.width,rc.height);
+  ripples=ripples.filter(r=>r.alpha>.01);
+  for(const r of ripples){
+    r.r+=120*dt; r.alpha-=2.9*dt;
+    if(r.alpha<=0) continue;
+    rctx.save(); rctx.beginPath(); rctx.arc(r.x,r.y,r.r,0,Math.PI*2);
+    rctx.strokeStyle=hexA(r.color,r.alpha); rctx.lineWidth=1.5; rctx.stroke(); rctx.restore();
+  }
+}
+
+function drawCamera() {
+  if(!cameraRunning) return;
+  const W=camCv.width, H=camCv.height;
+  camCtx.save(); camCtx.translate(W,0); camCtx.scale(-1,1);
+  camCtx.drawImage(video,0,0,W,H); camCtx.restore();
+}
+
+// ── HELPERS ──
+function hexA(hex, a) {
+  if(!hex.startsWith('#')) return `rgba(180,160,120,${a})`;
+  const r=parseInt(hex.slice(1,3),16), g=parseInt(hex.slice(3,5),16), b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+// ── MAIN LOOP ──
+let lastT = performance.now();
+function loop(now) {
+  const dt=Math.min((now-lastT)/1000,.05); lastT=now;
+  const W=gc.width, H=gc.height;
+
+  drawCamera();
+  gctx.clearRect(0,0,W,H);
+  drawFrets(); drawStrings(dt); drawRipples(dt);
+
+  hctx.clearRect(0,0,W,H);
+  if(leftLms)  drawLeftHand(leftLms, W, H);
+  if(rightLms) drawRightIndexTip(rightLms, W, H);
+
+  requestAnimationFrame(loop);
+}
+loop(performance.now());
+
+// ── MEDIAPIPE — DUAL HAND ──
+function initMediaPipe() {
+  const hands = new Hands({
+    locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${f}`
+  });
+  hands.setOptions({
+    maxNumHands: 2,               // ← BOTH hands simultaneously
+    modelComplexity: 1,
+    minDetectionConfidence: 0.72,
+    minTrackingConfidence: 0.55
+  });
+
+  hands.onResults(results => {
+    leftLms = null; rightLms = null;
+    let found = 0;
+
+    if (results.multiHandLandmarks?.length > 0) {
+      found = results.multiHandLandmarks.length;
+
+      results.multiHandLandmarks.forEach((lms, idx) => {
+        const label = results.multiHandedness[idx]?.label;
+        // NOTE: MediaPipe uses the model's perspective, not the user's.
+        // With a mirrored (selfie) camera:
+        //   label "Right" → appears on the LEFT side of screen → user's LEFT hand → chord hand
+        //   label "Left"  → appears on the RIGHT side of screen → user's RIGHT hand → strum hand
+        if (label === 'Right') {
+          leftLms = lms;
+          processLeft(lms);
+        } else {
+          rightLms = lms;
+          processRight(lms);
+        }
+      });
+    }
+
+    if (!rightLms) prevRightIndexY = null;
+    if (!leftLms) {
+      leftFingers=[false,false,false,false,false];
+      updatePips(leftFingers);
+      if(lastCount!==0){ lastCount=0; clearChord(); }
+    }
+
+    if(found===2) setCamStatus('active','both hands ✓');
+    else if(found===1) setCamStatus('live','1 hand');
+    else setCamStatus('live','camera live');
+  });
+
+  const cam = new Camera(video, {
+    onFrame: async () => await hands.send({ image: video }),
+    width: 640, height: 480
+  });
+  cam.start().then(() => {
+    cameraRunning = true;
+    setCamStatus('live','camera live');
+  }).catch(() => setCamStatus('','no camera'));
+}
+
+// ── KEYBOARD FALLBACK ──
+// Key mapping: 1=C, 2=G, 3=D, 4=A, 5=E (all fingers)
+const KEY_CHORD_MAP = {1:'C',2:'G',3:'D',4:'A',5:'E'};
+document.addEventListener('keydown', e => {
+  const n=parseInt(e.key);
+  if(n>=1&&n<=5){ const ch=KEY_CHORD_MAP[n]; if(ch) setChord(ch); }
+  if(e.key==='0') clearChord();
+  if(e.key==='ArrowDown') doStrum(getStringY(0)-10, getStringY(NUM_STRINGS-1)+10);
+  if(e.key==='ArrowUp')   doStrum(getStringY(NUM_STRINGS-1)+10, getStringY(0)-10);
+});
+
+// ── AURORA ANIMATION ──
+(function initAurora() {
+  const av = document.getElementById('aurora-canvas');
+  const ax = av.getContext('2d');
+
+  function resizeAurora() {
+    av.width  = av.offsetWidth  || window.innerWidth;
+    av.height = av.offsetHeight || window.innerHeight;
+  }
+  resizeAurora();
+  window.addEventListener('resize', resizeAurora);
+
+  // Aurora bands — each is a flowing sine wave band of color
+  const bands = [
+    { y:0.30, amp:0.12, freq:0.6,  speed:0.18, phase:0.0,  hue:165, sat:70, bri:55, alpha:0.22, width:0.28 },
+    { y:0.42, amp:0.09, freq:0.9,  speed:0.24, phase:1.8,  hue:195, sat:80, bri:60, alpha:0.18, width:0.22 },
+    { y:0.22, amp:0.14, freq:0.5,  speed:0.14, phase:3.2,  hue:140, sat:65, bri:50, alpha:0.16, width:0.32 },
+    { y:0.55, amp:0.08, freq:1.1,  speed:0.30, phase:0.7,  hue:220, sat:75, bri:65, alpha:0.14, width:0.20 },
+    { y:0.35, amp:0.10, freq:0.75, speed:0.20, phase:2.5,  hue:175, sat:85, bri:58, alpha:0.13, width:0.25 },
+    { y:0.18, amp:0.06, freq:1.3,  speed:0.28, phase:4.1,  hue:270, sat:60, bri:62, alpha:0.10, width:0.18 },
+  ];
+
+  // Stars
+  const stars = Array.from({length:120}, () => ({
+    x: Math.random(), y: Math.random() * 0.7,
+    r: Math.random() * 1.2 + 0.3,
+    twinkle: Math.random() * Math.PI * 2,
+    speed: 0.01 + Math.random() * 0.03
+  }));
+
+  let auroraT = 0;
+  let auroraRAF;
+  let auroraRunning = true;
+
+  function drawAurora() {
+    if (!auroraRunning) return;
+    const W = av.width, H = av.height;
+    auroraT += 0.008;
+
+    // Dark sky base
+    ax.fillStyle = '#04060c';
+    ax.fillRect(0, 0, W, H);
+
+    // Stars
+    stars.forEach(s => {
+      s.twinkle += s.speed;
+      const a = 0.3 + 0.4 * Math.abs(Math.sin(s.twinkle));
+      ax.beginPath();
+      ax.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2);
+      ax.fillStyle = `rgba(255,255,255,${a})`;
+      ax.fill();
+    });
+
+    // Draw each aurora band as layered vertical gradient strips
+    bands.forEach(b => {
+      const segs = 80;
+      const bandH = b.width * H;
+
+      for (let s = 0; s < segs; s++) {
+        const x0 = (s / segs) * W;
+        const x1 = ((s + 1) / segs) * W;
+
+        // Centre Y of this band at this horizontal position (flowing sine)
+        const phase1 = auroraT * b.speed + s * b.freq * 0.08 + b.phase;
+        const phase2 = auroraT * b.speed * 0.7 + s * b.freq * 0.12 + b.phase + 1;
+        const cyNorm = b.y
+          + b.amp * Math.sin(phase1)
+          + b.amp * 0.4 * Math.sin(phase2);
+        const cy = cyNorm * H;
+
+        // Hue shifts slightly across the band
+        const hueShift = 20 * Math.sin(auroraT * 0.4 + s * 0.05);
+        const hue = b.hue + hueShift;
+
+        // Vertical gradient for this strip
+        const grad = ax.createLinearGradient(x0, cy - bandH * 0.5, x0, cy + bandH * 0.5);
+        grad.addColorStop(0,   `hsla(${hue},${b.sat}%,${b.bri}%,0)`);
+        grad.addColorStop(0.2, `hsla(${hue},${b.sat}%,${b.bri}%,${b.alpha * 0.6})`);
+        grad.addColorStop(0.5, `hsla(${hue},${b.sat}%,${b.bri}%,${b.alpha})`);
+        grad.addColorStop(0.8, `hsla(${hue},${b.sat}%,${b.bri}%,${b.alpha * 0.4})`);
+        grad.addColorStop(1,   `hsla(${hue},${b.sat}%,${b.bri}%,0)`);
+
+        ax.fillStyle = grad;
+        ax.fillRect(x0, cy - bandH * 0.55, x1 - x0 + 1, bandH * 1.1);
+      }
+    });
+
+    // Horizon glow — deep teal/green at the bottom of aurora
+    const horizGrad = ax.createLinearGradient(0, H * 0.55, 0, H);
+    horizGrad.addColorStop(0, 'rgba(20,60,40,0)');
+    horizGrad.addColorStop(0.5, 'rgba(10,40,30,0.18)');
+    horizGrad.addColorStop(1, 'rgba(4,6,12,0.9)');
+    ax.fillStyle = horizGrad;
+    ax.fillRect(0, 0, W, H);
+
+    // Top dark fade
+    const topGrad = ax.createLinearGradient(0, 0, 0, H * 0.15);
+    topGrad.addColorStop(0, 'rgba(4,6,12,0.7)');
+    topGrad.addColorStop(1, 'rgba(4,6,12,0)');
+    ax.fillStyle = topGrad;
+    ax.fillRect(0, 0, W, H * 0.15);
+
+    auroraRAF = requestAnimationFrame(drawAurora);
+  }
+
+  drawAurora();
+
+  // Stop aurora when startup screen disappears (save GPU)
+  const obs = new MutationObserver(() => {
+    if (document.getElementById('startup').classList.contains('gone')) {
+      auroraRunning = false;
+      cancelAnimationFrame(auroraRAF);
+      obs.disconnect();
+    }
+  });
+  obs.observe(document.getElementById('startup'), { attributes: true, attributeFilter: ['class'] });
+})();
+
+// ── SOUND TOGGLE ──
+document.getElementById('sound-btn').addEventListener('click', ()=>{
+  isElectric=!isElectric;
+  const b=document.getElementById('sound-btn');
+  b.textContent=isElectric?'Electric':'Acoustic';
+  b.classList.toggle('elec',isElectric);
+  getACtx();
+});
+
+// ── START ──
+document.getElementById('s-btn').addEventListener('click', ()=>{
+  getACtx();
+  document.getElementById('startup').classList.add('gone');
+  initMediaPipe();
+});
+</script>
+</body>
+</html>
